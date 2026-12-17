@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNGTuber PC Receiver</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:#fff;font:14px system-ui}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+#stage{width:100vw;height:100vh;display:grid;place-items:center;position:relative}
+#avatar{max-width:100%;max-height:100%;object-fit:contain;display:block}
+#panel{position:fixed;left:12px;top:12px;z-index:5;background:#172033ee;border:1px solid #53617b;border-radius:14px;padding:12px;width:min(340px,calc(100vw - 24px));color:#f5f7fb}
+#panel.hidden{display:none}h2{font-size:16px;margin:0 0 8px}.row{display:flex;gap:8px;align-items:center;margin:7px 0;flex-wrap:wrap}
+button,label.btn{background:#7bd9a5;color:#102018;border:0;border-radius:8px;padding:7px 10px;font-weight:700;cursor:pointer}
+input[type=file]{width:100%;font-size:12px}input[type=range]{width:100%}
+#status{font-size:12px;color:#c8d4e8}#meter{height:8px;background:#080e18;border-radius:8px;overflow:hidden;flex:1}#fill{height:100%;width:0;background:#7bd9a5}
+#hint{font-size:11px;color:#c8d4e8}
+</style></head><body>
+<div id="stage"><img id="avatar" alt="Your PNGTuber character"></div>
+<section id="panel">
+<h2>🖥️ PNGTuber PC Receiver</h2>
+<div id="status">Connecting to local server…</div>
+<div class="row"><span>Mic</span><div id="meter"><div id="fill"></div></div><span id="pct">0%</span></div>
+<label>Idle image<input id="idle" type="file" accept="image/*"></label>
+<label>Talking image<input id="talk" type="file" accept="image/*"></label>
+<label>Blink image (optional)<input id="blink" type="file" accept="image/*"></label>
+<label>Blink + talking image (optional)<input id="blinkTalk" type="file" accept="image/*"></label>
+<div class="row"><label>Talk threshold <input id="threshold" type="range" min="1" max="80" value="12"></label></div>
+<div class="row"><button id="hide">Hide controls</button><button id="show" style="display:none">Show controls</button></div>
+<div id="hint">Tip: add this page to OBS as a Browser Source: http://127.0.0.1:8080/pc.html</div>
+</section>
+<script>
+const img=document.getElementById('avatar'),statusEl=document.getElementById('status'),fill=document.getElementById('fill'),pct=document.getElementById('pct');
+const keys=['idle','talk','blink','blinkTalk'];const images={idle:null,talk:null,blink:null,blinkTalk:null};
+function setStatus(s){statusEl.textContent=s}
+keys.forEach(k=>{
+ const saved=localStorage.getItem('pngtuber-'+k);if(saved)images[k]=saved;
+ document.getElementById(k).addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;const reader=new FileReader();
+  reader.onload=()=>{images[k]=reader.result;try{localStorage.setItem('pngtuber-'+k,reader.result)}catch(err){setStatus('Image too large for browser storage; it will work until this page closes.')}render();};
+  reader.readAsDataURL(f);
+ });
+});
+let level=0,lastBlink=0,blinkUntil=0;
+function render(){
+ const talking=level>(Number(document.getElementById('threshold').value)/100);
+ const blinking=Date.now()<blinkUntil;
+ const choice=blinking?(talking?(images.blinkTalk||images.blink||images.talk):(images.blink||images.idle)):(talking?images.talk:images.idle);
+ if(choice)img.src=choice;
+}
+function blinkLoop(){const now=Date.now();if(now-lastBlink>2500+Math.random()*3500){lastBlink=now;blinkUntil=now+150;render();}if(now>=blinkUntil)render();setTimeout(blinkLoop,80)}blinkLoop();
+const ws=new WebSocket('ws://'+location.host+'/ws');
+ws.onopen=()=>setStatus('PC receiver connected. Open phone.html on Android.');
+ws.onclose=()=>setStatus('Disconnected from local server. Restart server and reload.');
+ws.onerror=()=>setStatus('WebSocket connection error.');
+ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==='mic-level'){level=Math.max(0,Math.min(1,Number(m.level)||0));const n=Math.round(level*100);fill.style.width=n+'%';pct.textContent=n+'%';render();}}catch{}};
+document.getElementById('hide').onclick=()=>{document.getElementById('panel').classList.add('hidden');document.getElementById('show').style.display='inline-block'};
+document.getElementById('show').onclick=()=>{document.getElementById('panel').classList.remove('hidden');document.getElementById('show').style.display='none'};
+render();
+</script></body></html>

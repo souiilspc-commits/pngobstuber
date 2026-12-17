@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNGTuber Phone Mic</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#f3f5fb;font:16px system-ui;display:grid;min-height:100vh;place-items:center;padding:20px}
+main{width:min(520px,100%);background:#1c2638;border:1px solid #34425d;border-radius:22px;padding:24px;box-shadow:0 15px 50px #0006}
+h1{margin:0 0 8px;font-size:25px}p{color:#c4cee0;line-height:1.5}.status{padding:12px;border-radius:12px;background:#111a2a;margin:16px 0}
+button{width:100%;padding:15px;border:0;border-radius:13px;background:#72d6a1;color:#102019;font-weight:800;font-size:17px;margin:7px 0}
+button.stop{background:#f29a9a}.meter{height:14px;background:#0d1421;border-radius:99px;overflow:hidden;margin:12px 0}.bar{height:100%;width:0;background:#72d6a1;transition:width .06s}
+small{color:#aebbd1}code{overflow-wrap:anywhere}
+</style></head><body><main>
+<h1>📱 PNGTuber Phone Mic</h1><p>Keep this page open and allow microphone access. Your phone sends only a voice-level signal to the PC, not recorded audio.</p>
+<div class="status" id="status">Not connected yet.</div>
+<div class="meter"><div class="bar" id="bar"></div></div>
+<div id="level">Mic level: 0%</div>
+<button id="start">Start phone microphone</button><button class="stop" id="stop" disabled>Stop microphone</button>
+<p><small>Use the HTTPS link provided by your secure tunnel. Android Chrome blocks microphone access on ordinary LAN HTTP addresses.</small></p>
+</main><script>
+let stream=null,ctx=null,analyser=null,raf=0,ws=null,source=null;
+const statusEl=document.getElementById('status'),bar=document.getElementById('bar'),levelEl=document.getElementById('level');
+function status(s){statusEl.textContent=s}
+function connectSocket(){
+ const proto=location.protocol==='https:'?'wss:':'ws:';
+ ws=new WebSocket(proto+'//'+location.host+'/ws');
+ ws.onopen=()=>status('Connected to PC server. Microphone is ready.');
+ ws.onerror=()=>status('Could not connect to the PC server. Check that the server and secure tunnel are running.');
+ ws.onclose=()=>{if(stream)status('Connection lost. Keep the PC server running and reload this page.');};
+}
+document.getElementById('start').onclick=async()=>{
+ try{
+  if(location.protocol!=='https:' && location.hostname!=='localhost' && location.hostname!=='127.0.0.1'){
+    status('Microphone needs HTTPS. Open the secure HTTPS tunnel URL on your phone.');return;
+  }
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  analyser=ctx.createAnalyser();analyser.fftSize=1024;
+  source=ctx.createMediaStreamSource(stream);source.connect(analyser);
+  connectSocket();
+  document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;
+  const data=new Uint8Array(analyser.fftSize);
+  const loop=()=>{
+   analyser.getByteTimeDomainData(data);let sum=0;
+   for(let i=0;i<data.length;i++){const v=(data[i]-128)/128;sum+=v*v;}
+   const rms=Math.sqrt(sum/data.length);
+   const value=Math.min(1,Math.max(0,(rms-0.012)*7.5));
+   const pct=Math.round(value*100);bar.style.width=pct+'%';levelEl.textContent='Mic level: '+pct+'%';
+   if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'mic-level',level:value}));
+   raf=requestAnimationFrame(loop);
+  };loop();
+ }catch(e){status('Microphone error: '+e.message+'. Check Android microphone permission and use HTTPS.');}
+};
+document.getElementById('stop').onclick=()=>{
+ cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());
+ if(ctx)ctx.close();if(ws)ws.close();stream=null;ctx=null;ws=null;
+ bar.style.width='0%';levelEl.textContent='Mic level: 0%';status('Microphone stopped.');
+ document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;
+};
+</script></body></html>
